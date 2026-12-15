@@ -61,6 +61,19 @@ function armoriaUrl(coa) {
   return `https://armoria.herokuapp.com/png/300/?coa=${encodeURIComponent(JSON.stringify(coa))}`;
 }
 
+/** `pack.events` (FMG 1.159.0 and later) as a list of entries, whatever the export held there. */
+export function eventsOf(pack) {
+  const list = pack && Array.isArray(pack.events) ? pack.events : [];
+  return list.filter((e) => e && typeof e === "object");
+}
+
+/** The year of an FMG event date (`120`, `-40`, `120-03-14T10:00`), or null when it has none. */
+export function yearOf(date) {
+  if (typeof date === "number") return Number.isInteger(date) ? date : null;
+  const m = typeof date === "string" ? /^(-?\d+)(?:-|T|$)/.exec(date.trim()) : null;
+  return m ? Number(m[1]) : null;
+}
+
 /** Burg subtype thresholds by real (scaled) population, in people. Documented in README. */
 const CITY_MIN = 20000; // >= this → City
 const TOWN_MIN = 5000; //  >= this → Town, below → Village
@@ -320,6 +333,46 @@ export function mapAzgaar(map, opts = {}) {
       x_azgaar_type: "campaign",
       x_azgaar_state: owners[0].i,
       ...(owners.length > 1 ? { x_azgaar_states: owners.map((s) => s.i) } : {}),
+    });
+  }
+
+  // --- pack.events wars → Event (FMG 1.159.0 and later) ----------------------
+  // From 1.159.0 a state has no `campaigns`: wars, alliances, vassalages, battles and the
+  // user's own events are one dated list, `pack.events`, its id `.i` (not the array index).
+  // Only wars are read, into the same Event as a campaign; the other types are counted by
+  // the report (src/report.js). A date is a string (`120`, `120-03`, `120-03-14T10:00`,
+  // negative before the era): its year becomes the Event's date, the string rides along.
+  for (const e of eventsOf(pack)) {
+    if (e.type !== "war" || !e.name) continue;
+    const sides = (ids) => (Array.isArray(ids) ? ids : []).map((i) => keptStates.find((s) => s.i === i)).filter(Boolean);
+    const attackers = sides(e.attackers);
+    const defenders = sides(e.defenders);
+    const note = htmlToText(e.note);
+    const description = [
+      attackers.length && defenders.length
+        ? `War between ${attackers[0].name} and ${defenders[0].name}.`
+        : attackers.length
+          ? `War of ${attackers.map((s) => s.name).join(", ")}.`
+          : null,
+      note || null,
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+    push("event", {
+      id: mint(),
+      name: e.name,
+      description,
+      supertype: "War",
+      start_date: yearOf(e.start),
+      end_date: yearOf(e.end),
+      institutions: [...new Set([...attackers, ...defenders].map((s) => ref("state", s.i)).filter(Boolean))],
+      x_azgaar_id: e.i ?? null,
+      x_azgaar_type: "event",
+      x_azgaar_event_type: "war",
+      x_azgaar_start: e.start ?? null,
+      x_azgaar_end: e.end ?? null,
+      x_azgaar_attackers: Array.isArray(e.attackers) ? e.attackers : null,
+      x_azgaar_defenders: Array.isArray(e.defenders) ? e.defenders : null,
     });
   }
 

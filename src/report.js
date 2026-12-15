@@ -1,17 +1,20 @@
 /**
  * What an export held that a run did not convert, so the command can say it.
  *
- * Two lists, both read from the export itself and never from a fixed table of names:
+ * Three lists, each read from the export itself and never from a fixed table of names:
  *   - every part of the export the converter never reads, by name and size;
- *   - the entries it passed over in the lists it does read (removed ones, markers with no note).
+ *   - the entries it passed over in the lists it does read (removed ones, markers with no note);
+ *   - the events of `pack.events` it did not write, by their type (only named wars are read).
  *
  * Fields inside a converted entry (a state's `economy`, a burg's `treasury`) are not counted
  * here: the README's "Not converted" names those.
  */
 
+import { eventsOf } from "./map.js";
+
 /** The top-level parts and the `pack` lists the converter reads. Everything else is left. */
 export const READ_TOP = ["info", "settings", "mapCoordinates", "pack", "notes"];
-export const READ_PACK = ["cultures", "burgs", "states", "provinces", "religions", "rivers", "markers"];
+export const READ_PACK = ["cultures", "burgs", "states", "provinces", "religions", "rivers", "markers", "events"];
 /** The read lists whose first entry is Azgaar's reserved one (Wildlands, Neutrals…), never an element. */
 const RESERVED_FIRST = ["cultures", "burgs", "states", "provinces", "religions"];
 
@@ -23,7 +26,8 @@ const sizeOf = (v) => (Array.isArray(v) ? v.length : typeof v === "object" ? Obj
 /**
  * @param map    the parsed export
  * @param items  what `mapAzgaar` made from it
- * @returns {{ unread: { part: string, size: number }[], removed: number, markersWithoutNote: number, otherNotes: number }}
+ * @returns {{ unread: { part: string, size: number }[], removed: number, markersWithoutNote: number, otherNotes: number,
+ *   eventsNotRead: { type: string, count: number }[] }}
  */
 export function leftBehind(map, items) {
   const top = map && typeof map === "object" ? map : {};
@@ -52,7 +56,20 @@ export function leftBehind(map, items) {
   const notes = Array.isArray(top.notes) ? top.notes : [];
   const otherNotes = notes.filter((n) => !n || !markerIds.has(String(n.id))).length;
 
-  return { unread, removed, markersWithoutNote: markers.length - made, otherNotes };
+  // pack.events: a war is read when it has a name; every other type, and an unnamed war, is not
+  const writtenWars = items.filter((i) => i.type === "event" && i.element.x_azgaar_event_type === "war").length;
+  const byType = new Map();
+  let wars = 0;
+  for (const e of eventsOf(pack)) {
+    const type = typeof e.type === "string" && e.type ? e.type : "untyped";
+    if (type === "war") wars++;
+    else byType.set(type, (byType.get(type) ?? 0) + 1);
+  }
+  const eventsNotRead = [];
+  if (wars > writtenWars) eventsNotRead.push({ type: "war", count: wars - writtenWars });
+  for (const [type, count] of byType) eventsNotRead.push({ type, count });
+
+  return { unread, removed, markersWithoutNote: markers.length - made, otherNotes, eventsNotRead };
 }
 
 /** The lines the command prints for a report; the last one always, the others when they have something to say. */
@@ -70,6 +87,12 @@ export function leftBehindLines(report, opts = {}) {
     lines.push(
       `passed over: ${report.removed} removed, ${report.markersWithoutNote} marker${s(report.markersWithoutNote)} with no note, ` +
         `${report.otherNotes} note${s(report.otherNotes)} of no marker`,
+    );
+  }
+  if (report.eventsNotRead?.length) {
+    lines.push(
+      `events not converted: ${report.eventsNotRead.map((e) => `${e.type} ${e.count}`).join(", ")} ` +
+        "(only named wars are read from pack.events)",
     );
   }
   lines.push('fields of a converted entry that are not carried: see the README, "Not converted"');

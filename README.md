@@ -45,7 +45,7 @@ node src/cli.js my-map.json --out ./my-world --geojson-dir ./exports --map-image
 |---|---|
 | state | **Institution**: `supertype` the government form (Monarchy…), `subtype` the form name (Kingdom…) |
 | diplomacy | **Relation** for Ally, Enemy, Rival and Vassal/Suzerain (one Vassalage per pair). Ally also fills both Institutions' `allies`; Enemy and Rival fill `adversaries` |
-| campaign | **Event** with `supertype` War, linked to its states |
+| war: a state's campaign (before 1.159.0), a `war` in `pack.events` (1.159.0 on) | **Event** with `supertype` War, linked to the states on both sides; its years as `start_date` and `end_date`, a newer export's full date (`1340-03-14`) in `x_azgaar_start` and `x_azgaar_end` |
 | province | **Location**, `supertype` Administrative Region, `primary_power` its state |
 | burg | **Location**, `supertype` Settlement, `subtype` Capital, Port, City, Town or Village; linked to its state and culture |
 | culture | **Collective**, `supertype` Culture; its ancestry (Elfish, Dwarven…), where the export gives one, in the description and `x_azgaar_ancestry` |
@@ -76,16 +76,18 @@ Each run prints what it left behind in your export: every part it never reads, w
   - a burg's `treasury`, `production`, `pollTaxPaid` and `adjustments`;
   - a culture's `development`.
 - Name bases.
+- Of `pack.events` (1.159.0 on), everything but a named war: alliances, vassalages, battles and events of your own. The run counts them by type (`events not converted: vassalage 3`). An alliance or a vassalage that still stands is also on the states' diplomacy, which becomes a Relation.
 - Deities stay text. To turn them into Character elements, run a pass with the [OnlyWorlds toolkit](https://github.com/OnlyWorlds/toolkit).
 
 ## Azgaar versions
 
-Azgaar's export has no schema and changes with the generator. The tests hold the converter to two shapes:
+Azgaar's export has no schema and changes with the generator. The tests hold the converter to three shapes:
 
+- an export of generator 1.162.0 (December 2026), kept as downloaded in `fixtures/real/`: from 1.159.0 a state has no `campaigns`, and its wars are dated entries of `pack.events`;
 - an export of generator 1.158.0 (November 2026), kept as downloaded in `fixtures/real/`: no top-level `notes` list, a marker carries its own name and note, a state's finances sit under `economy`;
 - the older shape, where a marker's name and note come from the top-level `notes` list (`fixtures/azgaar-export.json`, made by hand).
 
-Both are read. If an export of yours loses something the tables above promise, please open an issue and say which generator version wrote it (the converter prints it).
+All three are read. Azgaar's design notes for 1.159.0 say that an older map opened in it has its past wars cut to a sample, three for every five states and twenty at most: to convert every war an older map held, convert the export its own version saved. If an export of yours loses something the tables above promise, please open an issue and say which generator version wrote it (the converter prints it).
 
 ## Push to onlyworlds.com
 

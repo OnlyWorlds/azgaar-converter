@@ -82,3 +82,25 @@ test("the command prints the count line and the report", () => {
   assert.ok(printed[2].startsWith("not converted: pack.features (12), "));
   assert.ok(printed.includes('fields of a converted entry that are not carried: see the README, "Not converted"'));
 });
+
+const EVENTS = join(here, "..", "fixtures", "real", "sanake-minimal-fmg-1.162.0.json");
+
+test("a 1.159.0-or-later export: pack.events is read, and the events not written are named by type", () => {
+  const map = load(EVENTS);
+  const r = report(map);
+  assert.ok(!r.unread.some((u) => u.part === "pack.events"));
+  assert.deepEqual(r.eventsNotRead, [{ type: "vassalage", count: 3 }]);
+  assert.ok(leftBehindLines(r).includes("events not converted: vassalage 3 (only named wars are read from pack.events)"));
+});
+
+test("a war with no name is not written, and the report says so", () => {
+  const map = load(EVENTS);
+  map.pack.events.find((e) => e.type === "war").name = "";
+  const r = report(map);
+  assert.deepEqual(r.eventsNotRead, [{ type: "war", count: 1 }, { type: "vassalage", count: 3 }]);
+});
+
+test("an export with no pack.events has nothing to say about events", () => {
+  assert.deepEqual(report(load(REAL)).eventsNotRead, []);
+  assert.deepEqual(report(load(OLDER)).eventsNotRead, []);
+});

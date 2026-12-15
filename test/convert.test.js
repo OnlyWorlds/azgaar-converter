@@ -6,7 +6,7 @@ import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 
-import { mapAzgaar, htmlToText } from "../src/map.js";
+import { mapAzgaar, htmlToText, yearOf } from "../src/map.js";
 import { slugify, filenameFor } from "../src/folder.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -334,4 +334,51 @@ test("nothing of the economy layer is written, from a real newer export", () => 
   for (const { element } of items) for (const k of Object.keys(element)) keys.add(k);
   assert.ok(keys.size > 20);
   assert.deepEqual([...keys].filter((k) => economy.test(k)), []);
+});
+
+// --- a real export from 1.159.0 on: wars in pack.events ------------------------------------
+// fixtures/real/sanake-minimal-fmg-1.162.0.json: from 1.159.0 a state has no `campaigns`; wars,
+// alliances, vassalages, battles and the user's events are one dated list, `pack.events`.
+
+const EVENTS = join(here, "..", "fixtures", "real", "sanake-minimal-fmg-1.162.0.json");
+const loadEvents = () => JSON.parse(readFileSync(EVENTS, "utf8"));
+
+test("the 1.162.0 fixture keeps its wars in pack.events, and no state has campaigns", () => {
+  const map = loadEvents();
+  assert.equal(map.info.version, "1.162.0");
+  assert.ok(map.pack.states.every((s) => !("campaigns" in s)));
+  const types = {};
+  for (const e of map.pack.events) types[e.type] = (types[e.type] ?? 0) + 1;
+  assert.deepEqual(types, { war: 17, vassalage: 3 });
+});
+
+test("a 1.159.0-or-later export: every named war in pack.events becomes a War Event", () => {
+  const map = loadEvents();
+  const items = mapAzgaar(map, { mintId: seq() });
+  const wars = items.filter((i) => i.type === "event");
+  assert.equal(wars.length, 17);
+  assert.ok(wars.every((w) => w.element.supertype === "War" && w.element.x_azgaar_event_type === "war"));
+  const stateIds = new Set(items.filter((i) => i.element.x_azgaar_type === "state").map((i) => i.element.id));
+  for (const { element } of wars) {
+    const source = map.pack.events.find((e) => e.i === element.x_azgaar_id);
+    assert.equal(element.name, source.name);
+    assert.equal(element.start_date, Number(source.start));
+    assert.equal(element.end_date ?? null, source.end === undefined ? null : Number(source.end));
+    const sides = new Set([...source.attackers, ...source.defenders]);
+    assert.equal(element.institutions.length, sides.size, element.name);
+    assert.ok(element.institutions.every((id) => stateIds.has(id)));
+  }
+  // a war whose foe is gone has no defenders, and says whose war it was
+  const lone = wars.find((w) => map.pack.events.find((e) => e.i === w.element.x_azgaar_id).defenders.length === 0);
+  assert.match(lone.element.description, /^War of /);
+});
+
+test("an event date's year: the plain year, negative before the era, null with none", () => {
+  assert.equal(yearOf("120"), 120);
+  assert.equal(yearOf("120-03-14T10:00"), 120);
+  assert.equal(yearOf("-40-03"), -40);
+  assert.equal(yearOf(-40), -40);
+  assert.equal(yearOf(""), null);
+  assert.equal(yearOf(undefined), null);
+  assert.equal(yearOf("soon"), null);
 });
